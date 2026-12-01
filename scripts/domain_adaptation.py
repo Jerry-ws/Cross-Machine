@@ -176,7 +176,7 @@ if HAS_TORCH:
 def main():
     t0 = time.time()
     if not DATA.exists():
-        sys.exit(f"找不到 {DATA},請先執行 step17_prepare_phm2022.py")
+        sys.exit(f"找不到 {DATA},請先執行 prepare_phm2022.py")
     df = pd.read_csv(DATA)
     cols = feature_cols(df)
     lab = df[(df.is_ref == 0) & (df.label > 0)]

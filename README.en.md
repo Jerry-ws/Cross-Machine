@@ -1,4 +1,4 @@
-# PHM2022 — Fault diagnosis across rock drills
+# PHM2022 — Cross-Machine Fault Diagnosis with Few-Shot Adaptation
 
 [繁體中文](README.md)
 
@@ -16,18 +16,23 @@ flowchart LR
     D --> E
     E --> F[Healthy or fault alarm]
     F -->|Fault| G[5-shot model names the fault]
+    G --> H[If 5-shot says healthy<br/>keep first-stage fault class]
 ```
 
 - **Split:** four source machines for training and one whole target machine for evaluation, rotated across five machines and three seeds.
 - **Healthy reference:** 20 known healthy target cycles center the waveform and feature inputs. Other scaling statistics come from source training data. “No target labels” means **no target fault labels**, not no target data.
-- **Few-shot:** five labeled cycles for each of 11 classes come from target Adapt, for 55 labels in total. Target Test stays separate.
-- **Two-stage alarm:** the source-only model decides whether to raise an alarm; the 5-shot model names the fault only after an alarm. This preserves the source-only binary false-alarm rate at some cost to multiclass accuracy.
+- **Few-shot:** five labeled cycles for each of 11 classes come from target Adapt: 50 fault cycles and five healthy cycles, 55 labels in total. Target Test stays separate.
+- **Two-stage alarm:** the source-only model decides whether to raise an alarm. If it predicts a fault, the 5-shot model supplies the fault class unless it predicts healthy; in that case the first-stage fault class is retained. Binary alarms are therefore identical to the source-only model's alarms.
+
+Healthy-reference centering is computed per machine: $x'_m=x_m-\bar x_{m,\mathrm{ref}}$. Subsequent scaling statistics come from source training cycles. The network produces $z_w=f_{\mathrm{CNN}}(X_{\mathrm{wave}})\in\mathbb R^{128}$ and $z_f=f_{\mathrm{MLP}}(X_{\mathrm{feat}})\in\mathbb R^{64}$, concatenates them into 192 dimensions, and trains the 11-class head with cross-entropy. The 5-shot stage copies the source model and fine-tunes it on the 55 target Adapt labels.
+
+Let $s$ and $t$ be the source-only and 5-shot predictions, with class 1 meaning healthy. The final prediction is $\hat y=1$ if $s=1$; $\hat y=s$ if $s\ne1,t=1$; and $\hat y=t$ otherwise. Thus $\hat y=1$ exactly when $s=1$.
 
 ## Data and results
 
 The [PHM Society 2022 Data Challenge](https://data.phmsociety.org/2022-phm-conference-data-challenge/) provides pressure measurements and healthy references. This study uses leave-one-machine-out experiments on the five labeled machines. It does **not** report an official blind leaderboard or final-validation score.
 
-| Method | Target fault labels | Accuracy | Macro F1 | False alarms per 1,000 normal cycles |
+| Method | Target fine-tuning labels | Accuracy | Macro F1 | False alarms per 1,000 normal cycles |
 |---|---:|---:|---:|---:|
 | Earlier feature-only MLP reference | 0 | 89.5% | — | — |
 | Waveform + feature fusion | 0 | **95.9%** | 95.8% | **3.9** |
@@ -35,6 +40,8 @@ The [PHM Society 2022 Data Challenge](https://data.phmsociety.org/2022-phm-confe
 | Two-stage alarm, 5-shot | 55 | 97.8% | 97.8% | **3.9** |
 
 The last three rows average five held-out machines × three seeds. [Fusion run scores](results/fusion/scores.csv), [two-stage scores](results/two_stage/scores.csv), and per-cycle predictions are included. The earlier feature-only MLP uses a different input and model, so its gap to fusion is not a clean estimate of one algorithmic change. False alarms are counted per normal cycle, not per hour.
+
+Zero in the table means no target fine-tuning labels; every setting still uses 20 known healthy target reference cycles.
 
 ![Accuracy by held-out machine](docs/img/phm_per_machine_accuracy.png)
 
@@ -48,13 +55,18 @@ Run from this repository root. Obtain the CSV files from the dataset provider an
 
 ```bash
 python -m pip install -r requirements.txt
-python scripts/step17_prepare_phm2022.py
-python scripts/step29_phm2022_waveform_fusion.py --out results/fusion_new
-python scripts/step31_phm2022_two_stage.py --predictions results/fusion_new/predictions.csv --out results/two_stage_new
+python scripts/prepare_phm2022.py
+python scripts/run_waveform_fusion.py --out results/fusion_new
+python scripts/run_two_stage_alarm.py --predictions results/fusion_new/predictions.csv --out results/two_stage_new
+python -m unittest discover -s tests
 ```
 
-To recompute the two-stage table from published predictions, skip preparation and training and point `--predictions` to `results/fusion/predictions.csv`. The main fusion script imports the included `step20_phm2022_uda.py` and `step21_phm2022_fewshot.py`. `step33_phm2022_replay.py` replays saved weights, which are excluded; retrain with `--save-models` first.
+To recompute the two-stage table from published predictions, skip preparation and training and point `--predictions` to `results/fusion/predictions.csv`. The main `run_waveform_fusion.py` script imports the included `domain_adaptation.py` and `fewshot_adaptation.py`. `replay_predictions.py` replays saved weights, which are excluded; retrain with `--save-models` first. Preserved local environment metadata records Python 3.12.9, PyTorch 2.11.0+cu128, NumPy 2.5.5, pandas 3.1.1, and scikit-learn 1.9.1. `requirements.txt` specifies installable ranges, not a complete lockfile.
 
 ## Limits
 
 Five machines × three seeds are not 15 independent machines. The public data was inspected throughout development, so this is not a fresh external blind test. Collecting 55 labeled target cycles across fault types may be costly. Projected precision at a low fault prevalence is not a measured production precision. No production deployment was performed.
+
+## Related projects and license
+
+[Cross-Bearing](https://github.com/Jerry-ws/Cross-Bearing) studies held-out physical bearings; [Cross-Lighting](https://github.com/Jerry-ws/Cross-Lighting) studies lighting changes. Original code is released under the [MIT License](LICENSE). PHM Society dataset rights remain with the provider; this license does not cover its data.

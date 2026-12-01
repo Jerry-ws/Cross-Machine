@@ -12,7 +12,7 @@ import numpy as np
 import pandas as pd
 import torch
 
-from step29_phm2022_waveform_fusion import FusionNet, DEVICE, score
+from run_waveform_fusion import FusionNet, DEVICE, score
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -47,7 +47,7 @@ def main():
     ap.add_argument("--target", type=int, required=True)
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--k", type=int, default=5)
-    ap.add_argument("--out", type=Path, default=ROOT / "results/phm2022_step33_replay")
+    ap.add_argument("--out", type=Path, default=ROOT / "results/replay_new")
     args = ap.parse_args()
     args.out.mkdir(parents=True, exist_ok=True)
     base, base_config = load_model(args.models / f"target{args.target}_seed{args.seed}_source.pt")

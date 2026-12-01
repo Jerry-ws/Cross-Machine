@@ -22,8 +22,8 @@ from sklearn.metrics import accuracy_score, confusion_matrix, f1_score, recall_s
 from torch import nn
 from torch.nn import functional as F
 
-import step20_phm2022_uda as old
-import step21_phm2022_fewshot as few
+import domain_adaptation as domain
+import fewshot_adaptation as fewshot
 
 ROOT = Path(__file__).resolve().parent.parent
 DEVICE = torch.device("cuda" if torch.cuda.is_available() else "cpu")
@@ -119,7 +119,7 @@ def main():
     ap.add_argument("--shots", type=int, nargs="*", default=[1, 5])
     ap.add_argument("--modality", choices=["both", "waveform", "features"], default="both")
     ap.add_argument("--save-models", action="store_true")
-    ap.add_argument("--out", type=Path, default=ROOT / "results/phm2022_step29_waveform_fusion")
+    ap.add_argument("--out", type=Path, default=ROOT / "results/fusion_new")
     args = ap.parse_args()
     args.out.mkdir(parents=True, exist_ok=True)
     df = pd.read_csv(ROOT / "data/processed/phm2022_features.csv")
@@ -128,8 +128,8 @@ def main():
         assert np.array_equal(df.individual.to_numpy(), z["individual"])
         assert np.array_equal(df.label.to_numpy(), z["y"])
         assert np.array_equal(df.is_ref.to_numpy(), z["is_ref"])
-    cols = old.feature_cols(df)
-    centered = old.ref_center(df, df[df.is_ref == 1], cols)
+    cols = domain.feature_cols(df)
+    centered = domain.ref_center(df, df[df.is_ref == 1], cols)
     feat = centered[cols].to_numpy(np.float32)
     machine = df.individual.to_numpy()
     is_ref = df.is_ref.to_numpy()
@@ -189,7 +189,7 @@ def main():
                                 "row": int(df.row.iloc[j]), "true": int(labels[j]), "pred": int(p)}
                                for j, p in zip(test, pred))
             for k in args.shots:
-                labeled = few.sample_k(df.iloc[adapt], k, 1000 * target + 10 * k + seed)
+                labeled = fewshot.sample_k(df.iloc[adapt], k, 1000 * target + 10 * k + seed)
                 # The support frame preserves the original dataframe indices.
                 support = np.flatnonzero(np.isin(all_idx, labeled.index.to_numpy()))
                 assert len(support) == 11 * k and set(support).isdisjoint(test_idx)

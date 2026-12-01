@@ -35,9 +35,9 @@ def evaluate(y, pred):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--predictions", type=Path,
-                        default=ROOT / "results/phm2022_final_fusion/predictions.csv")
+                        default=ROOT / "results/fusion/predictions.csv")
     parser.add_argument("--out", type=Path,
-                        default=ROOT / "results/phm2022_step31_two_stage")
+                        default=ROOT / "results/two_stage_new")
     args = parser.parse_args()
     args.out.mkdir(parents=True, exist_ok=True)
     p = pd.read_csv(args.predictions)
