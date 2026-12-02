@@ -70,11 +70,11 @@ t & \text{otherwise}
 \end{cases}
 ```
 
-所以最後判成正常，若且唯若第一階段判成正常（$`\hat y = 1 \iff s = 1`$）。
+也就是說，第一階段判正常，最後就是正常；第一階段判故障，最後就一定是某一種故障（$`\hat y = 1 \iff s = 1`$）。
 
 ## 資料與成果
 
-資料來自 [PHM Society 2022 Data Challenge](https://data.phmsociety.org/2022-phm-conference-data-challenge/)，包含鑿岩機的壓力感測資料和每台機器的正常參考循環。我只在五台有標籤的機器之間輪流留一台測試（leave-one-machine-out），這不是官方盲測排行榜或最終驗證的成績。
+資料來自 [PHM Society 2022 Data Challenge](https://data.phmsociety.org/2022-phm-conference-data-challenge/)，包含鑿岩機的壓力感測資料和每台機器的正常參考循環。我只在五台有標籤的機器之間輪流留一台測試（leave-one-machine-out），所以這些數字不能直接和比賽排行榜上的成績比較。
 
 | 方法 | 目標機台微調標籤數 | 準確率 | Macro F1 | 健康召回率 | 故障召回率 | 每 1,000 筆正常循環的誤報 |
 |---|---:|---:|---:|---:|---:|---:|
@@ -102,7 +102,7 @@ t & \text{otherwise}
 | MLP + DANN | 93.2% | 89.1% |
 | Random Forest + CORAL | 87.9% | 69.3% |
 
-MMD 看起來很有效，但有一個前提：拿來做適應的目標 Adapt 資料，11 類的數量一樣多，所以大約 91% 都是故障循環。適應方法本身沒有讀這些標籤，但實際工廠大部分時間都在正常運轉，這種資料組成太樂觀了。
+MMD 看起來很有效，但有一個前提：拿來做適應的目標 Adapt 資料，11 類的數量一樣多，所以大約 91% 都是故障循環。適應方法本身沒有讀這些標籤，但實際工廠大部分時間都在正常運轉，故障很少，這樣的資料組成不符合實際情況。
 
 所以我把無標籤資料裡的故障比例調低再測一次，測試用的 Test 資料保持不變：
 
@@ -122,7 +122,7 @@ MMD 看起來很有效，但有一個前提：拿來做適應的目標 Adapt 資
 
 ![逐機台準確率](docs/img/phm_per_machine_accuracy.png)
 
-最難的是 Machine 6：沒微調 94.6%、5-shot 96.6%、兩階段 96.0%。5-shot 的平均準確率雖然最高，但誤報從每千筆 3.9 次增加到 10.1 次，實際使用時不能只看準確率。
+最難的是 Machine 6：沒微調 94.6%、5-shot 96.6%、兩階段 96.0%。5-shot 的平均準確率雖然最高，但誤報從每千筆 3.9 次增加到 10.1 次，實際使用時不能只看準確率。所以我採用兩階段的做法：故障類別交給微調模型判斷，要不要發警報仍由沒微調的模型決定，誤報就維持在原本的水準。
 
 ![準確率與誤報的取捨](docs/img/phm_alarm_tradeoff.png)
 
@@ -144,8 +144,9 @@ python -m unittest discover -s tests
 - 只想用已公開的預測結果重算兩階段的表格：跳過前兩步，把 `--predictions` 指到 `results/fusion/predictions.csv`。
 - `run_waveform_fusion.py` 會用到同資料夾的 `domain_adaptation.py` 和 `fewshot_adaptation.py`。
 - `replay_predictions.py` 需要訓練好的模型權重，但權重沒有上傳，要先加 `--save-models` 重新訓練。
-- 我的執行環境：Python 3.12.9、PyTorch 2.11.0+cu128、NumPy 2.5.5、pandas 3.1.1、scikit-learn 1.9.1。`requirements.txt` 只寫了可以安裝的版本範圍，不是完整鎖定的版本。
-- 早期的程式會把 CSV 輸出到 results 資料夾最外層；這次報告用的原始結果放在[跨機台研究結果](results/transfer_study/)。神經網路的領域適應實驗，跑起來比重算逐筆預測慢很多。
+- 我的執行環境：Python 3.12.9、PyTorch 2.11.0+cu128、NumPy 2.5.5、pandas 3.1.1、scikit-learn 1.9.1。`requirements.txt` 寫的是版本範圍，安裝到的版本可能和我的不完全一樣。
+- README 裡引用的早期實驗結果放在 [results/transfer_study](results/transfer_study/)。重新執行那幾支早期程式時，新結果會存在 `results/` 最外層，不會覆蓋原本的檔案。
+- 神經網路的領域適應實驗要跑比較久。
 
 ## 限制
 

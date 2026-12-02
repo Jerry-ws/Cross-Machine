@@ -70,11 +70,11 @@ t & \text{otherwise}
 \end{cases}
 ```
 
-So the final answer is healthy exactly when the first stage says healthy ($`\hat y = 1 \iff s = 1`$).
+In other words, if the first stage says healthy, the final answer is healthy; if it says fault, the final answer is always some fault ($`\hat y = 1 \iff s = 1`$).
 
 ## Data and results
 
-The data comes from the [PHM Society 2022 Data Challenge](https://data.phmsociety.org/2022-phm-conference-data-challenge/). It has rock-drill pressure measurements and healthy reference cycles for each machine. I only rotate the test machine among the five labeled machines (leave-one-machine-out). These are not official blind leaderboard or final-validation scores.
+The data comes from the [PHM Society 2022 Data Challenge](https://data.phmsociety.org/2022-phm-conference-data-challenge/). It has rock-drill pressure measurements and healthy reference cycles for each machine. I only rotate the test machine among the five labeled machines (leave-one-machine-out), so these numbers cannot be compared directly with the challenge leaderboard.
 
 | Method | Target fine-tuning labels | Accuracy | Macro F1 | Healthy recall | Fault recall | False alarms / 1,000 healthy cycles |
 |---|---:|---:|---:|---:|---:|---:|
@@ -102,7 +102,7 @@ Unsupervised domain adaptation (UDA) lets a model look at unlabeled data from th
 | MLP + DANN | 93.2% | 89.1% |
 | Random Forest + CORAL | 87.9% | 69.3% |
 
-MMD looks strong, but there is a catch. The target Adapt data used for adaptation has the same number of cycles in each of the 11 classes, so about 91% of it is faulty. The adaptation methods never read these labels, but a real machine runs normally most of the time, so this mix is too optimistic.
+MMD looks strong, but there is a catch. The target Adapt data used for adaptation has the same number of cycles in each of the 11 classes, so about 91% of it is faulty. The adaptation methods never read these labels, but a real machine runs normally most of the time and faults are rare, so this mix does not match real operation.
 
 So I lowered the share of faults in the unlabeled data and tested again, keeping the Test data the same:
 
@@ -122,7 +122,7 @@ The fusion model uses different inputs and no target Adapt data, so its 95.9% / 
 
 ![Accuracy by held-out machine](docs/img/phm_per_machine_accuracy.png)
 
-Machine 6 is the hardest: 94.6% without fine-tuning, 96.6% with 5-shot and 96.0% with two stages. 5-shot has the highest average accuracy, but false alarms go up from 3.9 to 10.1 per 1,000 healthy cycles, so accuracy alone is not enough to choose a model for real use.
+Machine 6 is the hardest: 94.6% without fine-tuning, 96.6% with 5-shot and 96.0% with two stages. 5-shot has the highest average accuracy, but false alarms go up from 3.9 to 10.1 per 1,000 healthy cycles, so accuracy alone is not enough to choose a model for real use. That is why I use the two-stage setup: the fine-tuned model names the fault, while the model without fine-tuning still decides whether to raise an alarm, so false alarms stay at the original level.
 
 ![Accuracy and false-alarm tradeoff](docs/img/phm_alarm_tradeoff.png)
 
@@ -144,8 +144,9 @@ python -m unittest discover -s tests
 - To recompute only the two-stage table from the published predictions, skip the first two steps and point `--predictions` to `results/fusion/predictions.csv`.
 - `run_waveform_fusion.py` uses `domain_adaptation.py` and `fewshot_adaptation.py` from the same folder.
 - `replay_predictions.py` needs trained model weights. They are not uploaded, so retrain with `--save-models` first.
-- My environment: Python 3.12.9, PyTorch 2.11.0+cu128, NumPy 2.5.5, pandas 3.1.1, scikit-learn 1.9.1. `requirements.txt` lists installable version ranges, not exact pinned versions.
-- The early scripts write their CSV files to the top of the results folder. The original results used in this report are in [cross-machine study results](results/transfer_study/). The neural-network adaptation runs take much longer than recomputing from saved predictions.
+- My environment: Python 3.12.9, PyTorch 2.11.0+cu128, NumPy 2.5.5, pandas 3.1.1, scikit-learn 1.9.1. `requirements.txt` lists version ranges, so the versions you install may not exactly match mine.
+- The early-experiment results cited in this README are in [results/transfer_study](results/transfer_study/). Rerunning those early scripts saves new results at the top of `results/` and does not overwrite the original files.
+- The neural-network adaptation runs take a long time.
 
 ## Limitations
 
