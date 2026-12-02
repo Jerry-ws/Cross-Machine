@@ -2,22 +2,29 @@
 
 [繁體中文](README.md)
 
-Why transfer matters. In an early Random Forest control, mean accuracy was 98.9% when training on labeled cycles from the evaluated machine, but 79.2% when training only on the other four; healthy-cycle recall in the latter setting was 31.8%. The same target Test cycles were used, but the training label budgets differ. On a new machine, the model often mistook healthy pressure cycles for faults.
+A fault diagnosis model often loses a lot of accuracy when it moves to a machine it has never seen. The most common problem is that it mistakes normal cycles for faults. I used five rock drills from PHM 2022 to test whether a model can tell normal operation from ten fault types on a new machine, without any fault labels from that machine.
 
-Diagnosis without target fault labels. This study rotates a complete held-out machine across five PHM2022 rock drills and classifies healthy operation plus ten fault types. A 1D CNN reads three pressure waveforms, an MLP reads 63 engineered features, and 20 known-healthy target reference cycles center both inputs. The fused model achieves 95.9% accuracy and 99.6% healthy recall without target fault labels.
+Highlights:
 
-An alarm designed around false positives. Fine-tuning with five labeled target cycles per class raises accuracy to 98.3%, but false alarms rise from 3.9 to 10.1 per 1,000 healthy cycles. A two-stage rule lets the original model decide whether to alarm and the fine-tuned model name the fault. It retains 97.8% accuracy and 99.4% binary fault recall while keeping false alarms at 3.9 per 1,000 healthy cycles. These are offline results, not measured factory outcomes.
+- Trained on four machines and tested on the fifth, rotating through all five. The new machine only provides 20 known-healthy cycles for calibration and no fault labels. Accuracy is 95.9% and healthy recall is 99.6%.
+- Fine-tuning with 5 labeled cycles per class from the new machine raises accuracy to 98.3%, but false alarms rise from 3.9 to 10.1 per 1,000 healthy cycles.
+- A two-stage setup lets the original model decide whether to raise an alarm and the fine-tuned model decide which fault it is. Accuracy is 97.8%, fault recall is 99.4%, and false alarms stay at 3.9.
+- All of these are offline results, not measured gains in a real factory.
 
-## Why cross-machine testing matters
+Terms: healthy recall is the share of healthy cycles correctly called healthy. Fault recall is the share of faulty cycles called a fault of any type.
 
-The early feature-only Random Forest control uses the same five held-out target Test splits. Its in-domain row trains on roughly half of each target machine's labeled cycles; its zero-shot row trains on the other four machines. The in-domain number is a label-rich reference, not a fair zero-label upper bound.
+## Why test across machines
 
-| Training data for Random Forest | Mean accuracy | Mean healthy recall |
+I first ran a simple Random Forest comparison. Both training setups were scored on the same test cycles of each target machine:
+
+| Random Forest training data | Mean accuracy | Mean healthy recall |
 |---|---:|---:|
-| Target machine's labeled Adapt cycles | 98.9% | 95.7% |
-| Four other machines; no target training cycles | 79.2% | 31.8% |
+| The target machine's own labeled cycles (about half) | 98.9% | 95.7% |
+| Only the other four machines; target machine not used | 79.2% | 31.8% |
 
-These are five machine means, with no neural-network seed averaging. [Per-machine baseline scores](results/transfer_study/step18_baseline.csv) and the [baseline script](scripts/run_transfer_baseline.py) are included.
+Trained on the target machine's own data, the model gets almost everything right. Trained only on the other machines, accuracy drops to 79.2%, and only 31.8% of healthy cycles are called healthy, so most of them are mistaken for faults. The first row uses many target labels, so it is only a reference, not a fair upper bound for a method that uses no target labels.
+
+Both rows are averages over the five machines, with no repeated random seeds. [Per-machine results](results/transfer_study/step18_baseline.csv), [script](scripts/run_transfer_baseline.py).
 
 ## Method
 
@@ -32,61 +39,96 @@ flowchart LR
     G --> H[If 5-shot says healthy<br/>keep first-stage fault class]
 ```
 
-- Split: four source machines for training and one whole target machine for evaluation, rotated across five machines and three seeds.
-- Healthy reference: 20 known healthy target cycles center the waveform and feature inputs. Other scaling statistics come from source training data. “No target labels” means no target fault labels, not no target data.
-- Few-shot: five labeled cycles for each of 11 classes come from target Adapt: 50 fault cycles and five healthy cycles, 55 labels in total. Target Test stays separate.
-- Two-stage alarm: the source-only model decides whether to raise an alarm. If it predicts a fault, the 5-shot model supplies the fault class unless it predicts healthy; in that case the first-stage fault class is retained. Binary alarms are therefore identical to the source-only model's alarms.
+- Cross-machine split: each run trains on four machines and tests on one, rotating through all five, with 3 random seeds per setting. Cycles from the same machine are never split between training and testing.
+- Healthy-reference calibration: each machine's sensor values sit at a slightly different level. I use 20 known-healthy cycles from the target machine to find its normal level and subtract it from both the waveforms and the features. The other scaling statistics come from the four training machines. So "zero target labels" means no fault labels, not that the target machine is never seen.
+- Model: a 1D CNN reads the three pressure waveforms and an MLP reads 63 engineered features. Their outputs are joined and the model picks one of 11 classes (healthy plus 10 faults).
+- Few labels (5-shot): 5 cycles per class are drawn from the target machine's Adapt data, 55 in total (50 faulty, 5 healthy), and used to fine-tune the model. The Test data is never used for fine-tuning. The version without fine-tuning (source-only) never sees any target fault labels.
+- Two-stage alarm: the model without fine-tuning first decides healthy or fault. If it says fault, the fine-tuned model decides which fault. If the fine-tuned model says healthy instead, the first-stage fault class is kept. So the alarm decision is exactly the same as the model without fine-tuning; only the fault class can change.
 
-Healthy-reference centering is computed per machine: $x'_m=x_m-\bar x_{m,\mathrm{ref}}$. Subsequent scaling statistics come from source training cycles. The network produces $z_w=f_{\mathrm{CNN}}(X_{\mathrm{wave}})\in\mathbb R^{128}$ and $z_f=f_{\mathrm{MLP}}(X_{\mathrm{feat}})\in\mathbb R^{64}$, concatenates them into 192 dimensions, and trains the 11-class head with cross-entropy. The 5-shot stage copies the source model and fine-tunes it on the 55 target Adapt labels.
+Healthy-reference calibration is done separately for each machine $`m`$, subtracting the mean of that machine's healthy reference cycles:
 
-Let $s$ and $t$ be the source-only and 5-shot predictions, with class 1 meaning healthy. The final prediction is $\hat y=1$ if $s=1$; $\hat y=s$ if $s\ne1,t=1$; and $\hat y=t$ otherwise. Thus $\hat y=1$ exactly when $s=1$.
+```math
+x'_m = x_m - \bar x_{m,\mathrm{ref}}
+```
+
+The CNN outputs 128 numbers and the MLP 64. They are joined into 192 and trained with 11-class cross-entropy:
+
+```math
+z_w = f_{\mathrm{CNN}}(X_{\mathrm{wave}}) \in \mathbb R^{128}, \qquad z_f = f_{\mathrm{MLP}}(X_{\mathrm{feat}}) \in \mathbb R^{64}
+```
+
+The 5-shot model starts from a copy of the trained model and is fine-tuned on the 55 target labels.
+
+Two-stage rule: $`s`$ is the prediction without fine-tuning, $`t`$ is the fine-tuned prediction, and class 1 means healthy.
+
+```math
+\hat y =
+\begin{cases}
+1 & \text{if } s = 1 \\
+s & \text{if } s \ne 1,\ t = 1 \\
+t & \text{otherwise}
+\end{cases}
+```
+
+So the final answer is healthy exactly when the first stage says healthy ($`\hat y = 1 \iff s = 1`$).
 
 ## Data and results
 
-The [PHM Society 2022 Data Challenge](https://data.phmsociety.org/2022-phm-conference-data-challenge/) provides pressure measurements and healthy references. This study uses leave-one-machine-out experiments on the five labeled machines. It does not report an official blind leaderboard or final-validation score.
+The data comes from the [PHM Society 2022 Data Challenge](https://data.phmsociety.org/2022-phm-conference-data-challenge/). It has rock-drill pressure measurements and healthy reference cycles for each machine. I only rotate the test machine among the five labeled machines (leave-one-machine-out). These are not official blind leaderboard or final-validation scores.
 
-| Method | Target fine-tuning labels | Accuracy | Macro F1 | Healthy recall | Binary fault recall | False alarms / 1,000 healthy cycles |
+| Method | Target fine-tuning labels | Accuracy | Macro F1 | Healthy recall | Fault recall | False alarms / 1,000 healthy cycles |
 |---|---:|---:|---:|---:|---:|---:|
 | Waveform + feature fusion | 0 | 95.9% | 95.8% | 99.6% | 99.4% | 3.9 |
 | Fusion, 5-shot fine-tuning | 55 | 98.3% | 98.3% | 99.0% | 99.96% | 10.1 |
 | Two-stage alarm, 5-shot | 55 | 97.8% | 97.8% | 99.6% | 99.4% | 3.9 |
 
-These rows average five held-out machines × three seeds. [Fusion run scores](results/fusion/scores.csv), [two-stage scores](results/two_stage/scores.csv), and per-cycle predictions are included. False alarms are counted per healthy cycle, not per hour.
+- Each row averages 5 machines × 3 seeds.
+- False alarms are counted per healthy cycle, not per hour.
+- "0" means no fine-tuning labels from the target machine; every setting still uses the 20 healthy reference cycles.
+- [Fusion scores per machine](results/fusion/scores.csv), [two-stage scores](results/two_stage/scores.csv) and the per-cycle predictions of both are in the repo.
 
-Zero in the table means no target fine-tuning labels; every setting still uses 20 known healthy target reference cycles.
+## Adapting without labels: when it helps and when it fails
 
-## What unlabeled target adaptation did—and where it failed
+Unsupervised domain adaptation (UDA) lets a model look at unlabeled data from the target machine and adjust itself to it. I tried three methods on an earlier model that uses engineered features only:
 
-An earlier feature-only study compared MMD and DANN with the same MLP baseline; CORAL used a Random Forest and is not an architecture-matched comparison. All methods center features using 20 known-healthy references. The target Adapt pool is class-balanced across 11 classes, so about 91% of its cycles are faults. Adapt labels are not read by the algorithms, but this pool composition is optimistic for routine operation.
+- MMD and DANN use the same MLP, so they can be compared directly.
+- CORAL uses a Random Forest, a different model, so it is only a reference.
+- All three first calibrate with the 20 healthy reference cycles.
 
-| Feature-only method, balanced target Adapt pool | Mean accuracy | Mean healthy recall |
+| Feature-only method (target Adapt data with equal class counts) | Mean accuracy | Mean healthy recall |
 |---|---:|---:|
 | MLP, no adaptation | 89.5% | 93.7% |
 | MLP + MMD | 96.5% | 90.2% |
 | MLP + DANN | 93.2% | 89.1% |
 | Random Forest + CORAL | 87.9% | 69.3% |
 
-When the unlabeled pool contains fewer faults, MMD does not retain its gain. The target Test split stays fixed; only the target Adapt pool changes. Fault labels are used to construct these diagnostic pools, not to train the unsupervised methods.
+MMD looks strong, but there is a catch. The target Adapt data used for adaptation has the same number of cycles in each of the 11 classes, so about 91% of it is faulty. The adaptation methods never read these labels, but a real machine runs normally most of the time, so this mix is too optimistic.
 
-| Fault share in unlabeled target Adapt pool | Feature MLP, no adaptation | Feature MLP + MMD | MMD healthy recall |
+So I lowered the share of faults in the unlabeled data and tested again, keeping the Test data the same:
+
+| Fault share in unlabeled Adapt data | Feature MLP, no adaptation | Feature MLP + MMD | MMD healthy recall |
 |---|---:|---:|---:|
 | 0% | 89.5% | 80.6% | 29.3% |
 | 1% | 89.5% | 80.8% | 28.6% |
 | 5% | 89.5% | 81.6% | 29.2% |
 | 20% | 89.5% | 83.6% | 31.6% |
-| Class-balanced, about 91% faults | 89.5% | 96.5% | 90.2% |
+| Equal class counts, about 91% faults | 89.5% | 96.5% | 90.2% |
 
-The [balanced UDA scores](results/transfer_study/step20_uda.csv), [fault-share sensitivity scores](results/transfer_study/step22_realistic_uda.csv), [UDA implementation](scripts/domain_adaptation.py), and [sensitivity implementation](scripts/run_realistic_uda.py) provide the detailed evidence. The 95.9% fusion result uses different inputs and no target Adapt pool; its 99.6% healthy recall should not be described as a controlled win over MMD's 90.2%.
+With a fault share of 20% or less, MMD is worse than no adaptation at all, and its healthy recall drops to about 30%. I used the fault labels to build pools with different fault shares, but the adaptation methods never see these labels during training.
+
+Files: [UDA results with equal class counts](results/transfer_study/step20_uda.csv), [fault-share sensitivity results](results/transfer_study/step22_realistic_uda.csv), [UDA script](scripts/domain_adaptation.py), [sensitivity script](scripts/run_realistic_uda.py).
+
+The fusion model uses different inputs and no target Adapt data, so its 95.9% / 99.6% and MMD's 96.5% / 90.2% are not a fair head-to-head comparison.
 
 ![Accuracy by held-out machine](docs/img/phm_per_machine_accuracy.png)
 
-Machine 6 remains the hardest target: 94.6% source-only, 96.6% 5-shot, and 96.0% two-stage accuracy. The 5-shot gain raises false alarms from 3.9 to 10.1 per 1,000 normal cycles.
+Machine 6 is the hardest: 94.6% without fine-tuning, 96.6% with 5-shot and 96.0% with two stages. 5-shot has the highest average accuracy, but false alarms go up from 3.9 to 10.1 per 1,000 healthy cycles, so accuracy alone is not enough to choose a model for real use.
 
-![Accuracy and alarm tradeoff](docs/img/phm_alarm_tradeoff.png)
+![Accuracy and false-alarm tradeoff](docs/img/phm_alarm_tradeoff.png)
 
 ## Reproduce
 
-Run from this repository root. Obtain the CSV files from the dataset provider and place them under `data/raw/PHM2022/`. The preparation script searches for `data_` and `ref_` CSV files and writes `data/processed/phm2022_features.csv` and `phm2022_cycles.npz`. Dataset copies and caches are excluded from this repository.
+Run from the repo root. Download the CSV files from the official site and put them in `data/raw/PHM2022/`. `prepare_phm2022.py` reads the CSV files starting with `data_` and `ref_` and writes `data/processed/phm2022_features.csv` and `phm2022_cycles.npz`. The raw data and caches are not included in this repo.
 
 ```bash
 python -m pip install -r requirements.txt
@@ -99,14 +141,22 @@ python scripts/run_two_stage_alarm.py --predictions results/fusion_new/predictio
 python -m unittest discover -s tests
 ```
 
-To recompute the two-stage table from published predictions, skip preparation and training and point `--predictions` to `results/fusion/predictions.csv`. The main `run_waveform_fusion.py` script imports the included `domain_adaptation.py` and `fewshot_adaptation.py`. `replay_predictions.py` replays saved weights, which are excluded; retrain with `--save-models` first. Preserved local environment metadata records Python 3.12.9, PyTorch 2.11.0+cu128, NumPy 2.5.5, pandas 3.1.1, and scikit-learn 1.9.1. `requirements.txt` specifies installable ranges, not a complete lockfile.
+- To recompute only the two-stage table from the published predictions, skip the first two steps and point `--predictions` to `results/fusion/predictions.csv`.
+- `run_waveform_fusion.py` uses `domain_adaptation.py` and `fewshot_adaptation.py` from the same folder.
+- `replay_predictions.py` needs trained model weights. They are not uploaded, so retrain with `--save-models` first.
+- My environment: Python 3.12.9, PyTorch 2.11.0+cu128, NumPy 2.5.5, pandas 3.1.1, scikit-learn 1.9.1. `requirements.txt` lists installable version ranges, not exact pinned versions.
+- The early scripts write their CSV files to the top of the results folder. The original results used in this report are in [cross-machine study results](results/transfer_study/). The neural-network adaptation runs take much longer than recomputing from saved predictions.
 
-The early scripts regenerate separate CSVs in the results root; the preserved evidence is in [transfer study results](results/transfer_study/). The early neural adaptation runs are substantially slower than the published-prediction test.
+## Limitations
 
-## Limits
-
-Five machines × three seeds are not 15 independent machines. The target Test splits contain a roughly class-balanced mix, unlike typical fault prevalence in a factory. The public data was inspected throughout development, so this is not a fresh external blind test. Collecting 55 labeled target cycles across 11 classes may be costly. False alarms per 1,000 healthy cycles are a conditional rate, not a measured alarm frequency per hour. Projected precision at a low fault prevalence is not a measured production precision. No production deployment was performed.
+- Only five labeled machines. 5 machines × 3 seeds is not the same as 15 independent machines.
+- The test data has about the same number of cycles in each class, unlike a real factory where faults are rare.
+- I looked at this public data throughout the project, so this is not a blind test on a brand-new machine.
+- 55 target labels (5 for each of 11 classes) may be hard to collect on site.
+- False alarms per 1,000 healthy cycles are a rate, not the number of alarms you would actually see per hour.
+- Precision estimated for a low fault share is a projection, not a number measured on a production line.
+- The model has not been deployed on a production line.
 
 ## Related projects and license
 
-[Cross-Bearing](https://github.com/Jerry-ws/Cross-Bearing) studies held-out physical bearings; [Cross-Lighting](https://github.com/Jerry-ws/Cross-Lighting) studies lighting changes. Original code is released under the [MIT License](LICENSE). PHM Society dataset rights remain with the provider; this license does not cover its data.
+[Cross-Bearing](https://github.com/Jerry-ws/Cross-Bearing) tests unseen physical bearings, and [Cross-Lighting](https://github.com/Jerry-ws/Cross-Lighting) tests changes in lighting. The code is released under the [MIT License](LICENSE). The PHM Society data must be obtained from its provider and is not covered by this license.
