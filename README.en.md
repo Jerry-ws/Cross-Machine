@@ -2,11 +2,13 @@
 
 [繁體中文](README.md)
 
-A fault diagnosis model often loses a lot of accuracy when it moves to a machine it has never seen. The most common problem is that it mistakes normal cycles for faults. I used five rock drills from PHM 2022 to test whether a model can tell normal operation from ten fault types on a new machine, without any fault labels from that machine.
+A fault diagnosis model often loses a lot of accuracy when it moves to a machine it has never seen. The most common problem is that it mistakes normal cycles for faults. I used the PHM 2022 data to test whether a model can tell normal operation from ten fault types on a new machine, without any fault labels from that machine.
+
+The data comes from one rock drill measured in a test cell. The organisers used the test cell's control parameters (pressures, forces and flows) to emulate different rock-drill individuals, and the faults were introduced on purpose. There are five labeled individuals. Below, "machine" means one of these emulated individuals, not a separate physical machine.
 
 Highlights:
 
-- Trained on four machines and tested on the fifth, rotating through all five. The new machine only provides 20 known-healthy cycles for calibration and no fault labels. Accuracy is 95.9% and healthy recall is 99.6%.
+- Trained on four machine individuals and tested on the fifth, rotating through all five. The new machine only provides 20 known-healthy cycles for calibration and no fault labels. Accuracy is 95.9% and healthy recall is 99.6%.
 - Fine-tuning with 5 labeled cycles per class from the new machine raises accuracy to 98.3%, but false alarms rise from 3.9 to 10.1 per 1,000 healthy cycles.
 - A two-stage setup lets the original model decide whether to raise an alarm and the fine-tuned model decide which fault it is. Accuracy is 97.8%, fault recall is 99.4%, and false alarms stay at 3.9.
 - All of these are offline results, not measured gains in a real factory.
@@ -20,11 +22,11 @@ I first ran a simple Random Forest comparison. Both training setups were scored 
 | Random Forest training data | Mean accuracy | Mean healthy recall |
 |---|---:|---:|
 | The target machine's own labeled cycles (about half) | 98.9% | 95.7% |
-| Only the other four machines; target machine not used | 79.2% | 31.8% |
+| Only the other four individuals; target individual not used | 79.2% | 31.8% |
 
 Trained on the target machine's own data, the model gets almost everything right. Trained only on the other machines, accuracy drops to 79.2%, and only 31.8% of healthy cycles are called healthy, so most of them are mistaken for faults.
 
-Both rows are averages over the five machines, with no repeated random seeds. [Per-machine results](results/transfer_study/step18_baseline.csv), [script](scripts/run_transfer_baseline.py).
+Both rows are averages over the five individuals, with no repeated random seeds. [Per-machine results](results/transfer_study/step18_baseline.csv), [script](scripts/run_transfer_baseline.py).
 
 ## Method
 
@@ -39,13 +41,13 @@ flowchart LR
     G --> H[If 5-shot says healthy<br/>keep first-stage fault class]
 ```
 
-- Cross-machine split: each run trains on four machines and tests on one, rotating through all five, with 3 random seeds per setting. Cycles from the same machine are never split between training and testing.
-- Healthy-reference calibration: each machine's sensor values sit at a slightly different level. I use 20 known-healthy cycles from the target machine to find its normal level and subtract it from both the waveforms and the features. The other scaling statistics come from the four training machines. So "zero target labels" means no fault labels, not that the target machine is never seen.
+- Cross-machine split: each run trains on four individuals and tests on one, rotating through all five, with 3 random seeds per setting. Cycles from the same individual are never split between training and testing.
+- Healthy-reference calibration: each individual's sensor values sit at a slightly different level. I use 20 known-healthy cycles from the target machine to find its normal level and subtract it from both the waveforms and the features. The other scaling statistics come from the four training machines. So "zero target labels" means no fault labels, not that the target machine is never seen.
 - Model: a 1D CNN reads the three pressure waveforms and an MLP reads 63 engineered features. Their outputs are joined and the model picks one of 11 classes (healthy plus 10 faults).
 - Few labels (5-shot): 5 cycles per class are drawn from the target machine's Adapt data, 55 in total (50 faulty, 5 healthy), and used to fine-tune the model. The Test data is never used for fine-tuning. The version without fine-tuning (source-only) never sees any target fault labels.
 - Two-stage alarm: the model without fine-tuning first decides healthy or fault. If it says fault, the fine-tuned model decides which fault. If the fine-tuned model says healthy instead, the first-stage fault class is kept. So the alarm decision is exactly the same as the model without fine-tuning; only the fault class can change.
 
-Healthy-reference calibration is done separately for each machine $`m`$, subtracting the mean of that machine's healthy reference cycles:
+Healthy-reference calibration is done separately for each individual $`m`$, subtracting the mean of that individual's healthy reference cycles:
 
 ```math
 x'_m = x_m - \bar x_{m,\mathrm{ref}}
@@ -74,7 +76,7 @@ In other words, if the first stage says healthy, the final answer is healthy; if
 
 ## Data and results
 
-The data comes from the [PHM Society 2022 Data Challenge](https://data.phmsociety.org/2022-phm-conference-data-challenge/). It has rock-drill pressure measurements and healthy reference cycles for each machine. I only rotate the test machine among the five labeled machines (leave-one-machine-out), so these numbers cannot be compared directly with the challenge leaderboard.
+The data comes from the [PHM Society 2022 Data Challenge](https://data.phmsociety.org/2022-phm-conference-data-challenge/). It has rock-drill pressure measurements and healthy reference cycles for each individual. According to the [official data description](https://data.phmsociety.org/wp-content/uploads/sites/9/2022/06/PHM2022_Data_Challenge_Description.pdf), the data was recorded from one instrumented hydraulic rock drill running in a test cell. Differences between individuals were emulated with the test cell's control parameters instead of physically changing parts or machines, and faults were introduced in a controlled way. I only rotate the test individual among the five labeled ones (leave-one-machine-out), so these numbers cannot be compared directly with the challenge leaderboard.
 
 | Method | Target fine-tuning labels | Accuracy | Macro F1 | Healthy recall | Fault recall | False alarms / 1,000 healthy cycles |
 |---|---:|---:|---:|---:|---:|---:|
@@ -82,7 +84,7 @@ The data comes from the [PHM Society 2022 Data Challenge](https://data.phmsociet
 | Fusion, 5-shot fine-tuning | 55 | 98.3% | 98.3% | 99.0% | 99.96% | 10.1 |
 | Two-stage alarm, 5-shot | 55 | 97.8% | 97.8% | 99.6% | 99.4% | 3.9 |
 
-- Each row averages 5 machines × 3 seeds.
+- Each row averages 5 individuals × 3 seeds.
 - False alarms are counted per healthy cycle, not per hour.
 - "0" means no fine-tuning labels from the target machine; every setting still uses the 20 healthy reference cycles.
 - [Fusion scores per machine](results/fusion/scores.csv), [two-stage scores](results/two_stage/scores.csv) and the per-cycle predictions of both are in the repo.
@@ -150,7 +152,8 @@ python -m unittest discover -s tests
 
 ## Limitations
 
-- Only five labeled machines. 5 machines × 3 seeds is not the same as 15 independent machines.
+- All five individuals come from the same rock drill. Their differences were emulated in a test cell with control parameters, and the faults were introduced on purpose. Real machines in the field may differ more, so these results do not directly show performance across physical machines or in a factory.
+- Only five labeled individuals. 5 individuals × 3 seeds is not the same as 15 independent individuals.
 - The test data has about the same number of cycles in each class, unlike a real factory where faults are rare.
 - I looked at this public data throughout the project, so this is not a blind test on a brand-new machine.
 - 55 target labels (5 for each of 11 classes) may be hard to collect on site.
