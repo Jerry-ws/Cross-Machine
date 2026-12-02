@@ -2,7 +2,7 @@
 
 [繁體中文](README.md)
 
-Why transfer matters. In an early Random Forest control, mean accuracy was 98.9% when training on labeled cycles from the evaluated machine, but 79.2% when training only on the other four; healthy-cycle recall in the latter setting was 31.8%. The same target Test cycles were used, but the training label budgets differ. The gap shows why evaluating on a genuinely held-out machine matters.
+Why transfer matters. In an early Random Forest control, mean accuracy was 98.9% when training on labeled cycles from the evaluated machine, but 79.2% when training only on the other four; healthy-cycle recall in the latter setting was 31.8%. The same target Test cycles were used, but the training label budgets differ. On a new machine, the model often mistook healthy pressure cycles for faults.
 
 Diagnosis without target fault labels. This study rotates a complete held-out machine across five PHM2022 rock drills and classifies healthy operation plus ten fault types. A 1D CNN reads three pressure waveforms, an MLP reads 63 engineered features, and 20 known-healthy target reference cycles center both inputs. The fused model achieves 95.9% accuracy and 99.6% healthy recall without target fault labels.
 
