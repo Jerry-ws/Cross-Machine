@@ -22,7 +22,7 @@ I first ran a simple Random Forest comparison. Both training setups were scored 
 | The target machine's own labeled cycles (about half) | 98.9% | 95.7% |
 | Only the other four machines; target machine not used | 79.2% | 31.8% |
 
-Trained on the target machine's own data, the model gets almost everything right. Trained only on the other machines, accuracy drops to 79.2%, and only 31.8% of healthy cycles are called healthy, so most of them are mistaken for faults. The first row uses many target labels, so it is only a reference, not a fair upper bound for a method that uses no target labels.
+Trained on the target machine's own data, the model gets almost everything right. Trained only on the other machines, accuracy drops to 79.2%, and only 31.8% of healthy cycles are called healthy, so most of them are mistaken for faults.
 
 Both rows are averages over the five machines, with no repeated random seeds. [Per-machine results](results/transfer_study/step18_baseline.csv), [script](scripts/run_transfer_baseline.py).
 
