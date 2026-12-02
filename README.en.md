@@ -1,10 +1,23 @@
-# PHM2022 — Cross-Machine Fault Diagnosis with Few-Shot Adaptation
+# PHM2022 — Cross-Machine Rock-Drill Fault Diagnosis
 
 [繁體中文](README.md)
 
-Normal pressure traces differ across rock drills. A random cycle split can reward a model for recognizing a familiar machine rather than a fault that transfers to a new one. This study trains on four machines, holds out the fifth in full, and repeats the test for all five. It classifies healthy operation and ten fault types.
+**Why transfer matters.** In an early Random Forest control, mean accuracy was 98.9% when training on labeled cycles from the evaluated machine, but 79.2% when training only on the other four; healthy-cycle recall in the latter setting was 31.8%. The same target Test cycles were used, but the training label budgets differ. The gap shows why evaluating on a genuinely held-out machine matters.
 
-A 1D CNN reads three pressure waveforms; an MLP reads 63 engineered features. Their fused representation reaches 95.9% mean accuracy without target fault labels. Five labeled target cycles per class raise accuracy to 98.3%, but also raise false alarms. A two-stage alarm keeps false alarms at 3.9 per 1,000 normal cycles with 97.8% accuracy.
+**Diagnosis without target fault labels.** This study rotates a complete held-out machine across five PHM2022 rock drills and classifies healthy operation plus ten fault types. A 1D CNN reads three pressure waveforms, an MLP reads 63 engineered features, and 20 known-healthy target reference cycles center both inputs. The fused model achieves 95.9% accuracy and 99.6% healthy recall without target fault labels.
+
+**An alarm designed around false positives.** Fine-tuning with five labeled target cycles per class raises accuracy to 98.3%, but false alarms rise from 3.9 to 10.1 per 1,000 healthy cycles. A two-stage rule lets the original model decide whether to alarm and the fine-tuned model name the fault. It retains 97.8% accuracy and 99.4% binary fault recall while keeping false alarms at 3.9 per 1,000 healthy cycles. These are offline results, not measured factory outcomes.
+
+## Why cross-machine testing matters
+
+The early feature-only Random Forest control uses the same five held-out target Test splits. Its **in-domain** row trains on roughly half of each target machine's labeled cycles; its **zero-shot** row trains on the other four machines. The in-domain number is a label-rich reference, not a fair zero-label upper bound.
+
+| Training data for Random Forest | Mean accuracy | Mean healthy recall |
+|---|---:|---:|
+| Target machine's labeled Adapt cycles | 98.9% | 95.7% |
+| Four other machines; no target training cycles | 79.2% | 31.8% |
+
+These are five machine means, with no neural-network seed averaging. [Per-machine baseline scores](results/transfer_study/step18_baseline.csv) and the [baseline script](scripts/run_transfer_baseline.py) are included.
 
 ## Method
 
@@ -32,16 +45,38 @@ Let $s$ and $t$ be the source-only and 5-shot predictions, with class 1 meaning 
 
 The [PHM Society 2022 Data Challenge](https://data.phmsociety.org/2022-phm-conference-data-challenge/) provides pressure measurements and healthy references. This study uses leave-one-machine-out experiments on the five labeled machines. It does **not** report an official blind leaderboard or final-validation score.
 
-| Method | Target fine-tuning labels | Accuracy | Macro F1 | False alarms per 1,000 normal cycles |
-|---|---:|---:|---:|---:|
-| Earlier feature-only MLP reference | 0 | 89.5% | — | — |
-| Waveform + feature fusion | 0 | **95.9%** | 95.8% | **3.9** |
-| Fusion, 5-shot fine-tuning | 55 | **98.3%** | **98.3%** | 10.1 |
-| Two-stage alarm, 5-shot | 55 | 97.8% | 97.8% | **3.9** |
+| Method | Target fine-tuning labels | Accuracy | Macro F1 | Healthy recall | Binary fault recall | False alarms / 1,000 healthy cycles |
+|---|---:|---:|---:|---:|---:|---:|
+| Waveform + feature fusion | 0 | **95.9%** | 95.8% | **99.6%** | 99.4% | **3.9** |
+| Fusion, 5-shot fine-tuning | 55 | **98.3%** | **98.3%** | 99.0% | 99.96% | 10.1 |
+| Two-stage alarm, 5-shot | 55 | 97.8% | 97.8% | **99.6%** | 99.4% | **3.9** |
 
-The last three rows average five held-out machines × three seeds. [Fusion run scores](results/fusion/scores.csv), [two-stage scores](results/two_stage/scores.csv), and per-cycle predictions are included. The earlier feature-only MLP uses a different input and model, so its gap to fusion is not a clean estimate of one algorithmic change. False alarms are counted per normal cycle, not per hour.
+These rows average five held-out machines × three seeds. [Fusion run scores](results/fusion/scores.csv), [two-stage scores](results/two_stage/scores.csv), and per-cycle predictions are included. False alarms are counted per healthy cycle, not per hour.
 
 Zero in the table means no target fine-tuning labels; every setting still uses 20 known healthy target reference cycles.
+
+## What unlabeled target adaptation did—and where it failed
+
+An earlier **feature-only** study compared MMD and DANN with the same MLP baseline; CORAL used a Random Forest and is not an architecture-matched comparison. All methods center features using 20 known-healthy references. The target Adapt pool is class-balanced across 11 classes, so about 91% of its cycles are faults. Adapt labels are not read by the algorithms, but this pool composition is optimistic for routine operation.
+
+| Feature-only method, balanced target Adapt pool | Mean accuracy | Mean healthy recall |
+|---|---:|---:|
+| MLP, no adaptation | 89.5% | 93.7% |
+| MLP + MMD | **96.5%** | 90.2% |
+| MLP + DANN | 93.2% | 89.1% |
+| Random Forest + CORAL | 87.9% | 69.3% |
+
+When the unlabeled pool contains fewer faults, MMD does not retain its gain. The **target Test split stays fixed**; only the target Adapt pool changes. Fault labels are used to construct these diagnostic pools, not to train the unsupervised methods.
+
+| Fault share in unlabeled target Adapt pool | Feature MLP, no adaptation | Feature MLP + MMD | MMD healthy recall |
+|---|---:|---:|---:|
+| 0% | 89.5% | 80.6% | 29.3% |
+| 1% | 89.5% | 80.8% | 28.6% |
+| 5% | 89.5% | 81.6% | 29.2% |
+| 20% | 89.5% | 83.6% | 31.6% |
+| Class-balanced, about 91% faults | 89.5% | **96.5%** | 90.2% |
+
+The [balanced UDA scores](results/transfer_study/step20_uda.csv), [fault-share sensitivity scores](results/transfer_study/step22_realistic_uda.csv), [UDA implementation](scripts/domain_adaptation.py), and [sensitivity implementation](scripts/run_realistic_uda.py) provide the detailed evidence. The 95.9% fusion result uses different inputs and no target Adapt pool; its 99.6% healthy recall should not be described as a controlled win over MMD's 90.2%.
 
 ![Accuracy by held-out machine](docs/img/phm_per_machine_accuracy.png)
 
@@ -56,6 +91,9 @@ Run from this repository root. Obtain the CSV files from the dataset provider an
 ```bash
 python -m pip install -r requirements.txt
 python scripts/prepare_phm2022.py
+python scripts/run_transfer_baseline.py
+python scripts/domain_adaptation.py
+python scripts/run_realistic_uda.py
 python scripts/run_waveform_fusion.py --out results/fusion_new
 python scripts/run_two_stage_alarm.py --predictions results/fusion_new/predictions.csv --out results/two_stage_new
 python -m unittest discover -s tests
@@ -63,9 +101,11 @@ python -m unittest discover -s tests
 
 To recompute the two-stage table from published predictions, skip preparation and training and point `--predictions` to `results/fusion/predictions.csv`. The main `run_waveform_fusion.py` script imports the included `domain_adaptation.py` and `fewshot_adaptation.py`. `replay_predictions.py` replays saved weights, which are excluded; retrain with `--save-models` first. Preserved local environment metadata records Python 3.12.9, PyTorch 2.11.0+cu128, NumPy 2.5.5, pandas 3.1.1, and scikit-learn 1.9.1. `requirements.txt` specifies installable ranges, not a complete lockfile.
 
+The early scripts regenerate separate CSVs in the results root; the preserved evidence is in [transfer study results](results/transfer_study/). The early neural adaptation runs are substantially slower than the published-prediction test.
+
 ## Limits
 
-Five machines × three seeds are not 15 independent machines. The public data was inspected throughout development, so this is not a fresh external blind test. Collecting 55 labeled target cycles across fault types may be costly. Projected precision at a low fault prevalence is not a measured production precision. No production deployment was performed.
+Five machines × three seeds are not 15 independent machines. The target Test splits contain a roughly class-balanced mix, unlike typical fault prevalence in a factory. The public data was inspected throughout development, so this is not a fresh external blind test. Collecting 55 labeled target cycles across 11 classes may be costly. False alarms per 1,000 healthy cycles are a conditional rate, not a measured alarm frequency per hour. Projected precision at a low fault prevalence is not a measured production precision. No production deployment was performed.
 
 ## Related projects and license
 

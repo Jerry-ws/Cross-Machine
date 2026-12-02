@@ -9,7 +9,8 @@ ROOT = Path(__file__).resolve().parents[1]
 
 class PublishedAlarmTest(unittest.TestCase):
     def test_two_stage_keeps_source_binary_alarm(self):
-        rows = list(csv.DictReader((ROOT / "results/two_stage/predictions.csv").open(newline="", encoding="utf-8")))
+        with (ROOT / "results/two_stage/predictions.csv").open(newline="", encoding="utf-8") as file:
+            rows = list(csv.DictReader(file))
         groups = {}
         for row in rows:
             key = row["target"], row["seed"], row["row"]
